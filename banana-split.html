@@ -316,11 +316,64 @@
     from { opacity: 0; transform: translateY(16px); }
     to   { opacity: 1; transform: translateY(0); }
   }
+
+  /* Music toggle button */
+  .music-btn {
+    position: fixed;
+    top: 1.2rem;
+    right: 1.5rem;
+    background: rgba(255,255,255,0.1);
+    border: 2px solid rgba(255,255,255,0.25);
+    border-radius: 50%;
+    width: 56px;
+    height: 56px;
+    font-size: 1.6rem;
+    cursor: pointer;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    backdrop-filter: blur(8px);
+    z-index: 100;
+    animation: btnFade 0.5s ease both;
+    animation-delay: 3.5s;
+  }
+  .music-btn:hover { background: rgba(255,255,255,0.22); transform: scale(1.1); }
+  .music-btn.playing {
+    background: rgba(255,158,0,0.28);
+    border-color: #ff9e00;
+    box-shadow: 0 0 18px rgba(255,158,0,0.55);
+    animation: btnFade 0.5s ease both, pulse 1.2s ease-in-out infinite;
+    animation-delay: 3.5s, 0s;
+  }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 14px rgba(255,158,0,0.5); }
+    50%      { box-shadow: 0 0 28px rgba(255,158,0,0.9); }
+  }
+
+  /* Lyrics ticker */
+  .lyrics {
+    position: fixed;
+    bottom: 1.4rem;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255,255,255,0.85);
+    font-size: 1.05rem;
+    letter-spacing: 2px;
+    text-shadow: 0 0 10px #ff9e00;
+    min-height: 1.5rem;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
 </style>
 </head>
 <body>
 
 <div class="stars" id="stars"></div>
+
+<button class="music-btn" id="musicBtn" onclick="toggleMusic()" title="Play / Pause music">🎵</button>
+<div class="lyrics" id="lyrics"></div>
 
 <div class="title">🍌 Banana Split 🍌</div>
 
@@ -443,6 +496,202 @@
     sp.style.animationDelay = (2.2 + i * 0.06) + 's';
     scene.appendChild(sp);
   });
+
+  // ─── Banana Splits "Tra La La" chiptune player ───────────────────────────
+  class BananaSong {
+    constructor() {
+      this.ctx      = null;
+      this.playing  = false;
+      this.loopTimer = null;
+      this.BPM      = 140;
+    }
+    get beat() { return 60 / this.BPM; }
+
+    freq(n) {
+      const T = {
+        'G2':98.00,'A2':110.00,'B2':123.47,
+        'C3':130.81,'D3':146.83,'E3':164.81,'F3':174.61,'G3':196.00,'A3':220.00,'B3':246.94,
+        'C4':261.63,'D4':293.66,'E4':329.63,'F4':349.23,'G4':392.00,'A4':440.00,'B4':493.88,
+        'C5':523.25,'D5':587.33,'E5':659.25,'F5':698.46,'G5':784.00,'A5':880.00,'B5':987.77,
+        'C6':1046.50
+      };
+      return T[n] || null;
+    }
+
+    note(f, t, dur, type='square', vol=0.13) {
+      if (!f) return;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      const lp = this.ctx.createBiquadFilter();
+      o.connect(lp); lp.connect(g); g.connect(this.ctx.destination);
+      o.type = type;
+      o.frequency.value = f;
+      lp.type = 'lowpass';
+      lp.frequency.value = type === 'square' ? 2400 : 800;
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.82);
+      o.start(t); o.stop(t + dur);
+    }
+
+    drum(type, t) {
+      const sr  = this.ctx.sampleRate;
+      const len = sr * 0.18;
+      const buf = this.ctx.createBuffer(1, len, sr);
+      const d   = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src  = this.ctx.createBufferSource();
+      const g    = this.ctx.createGain();
+      const filt = this.ctx.createBiquadFilter();
+      src.buffer = buf;
+      src.connect(filt); filt.connect(g); g.connect(this.ctx.destination);
+
+      if (type === 'kick') {
+        filt.type = 'lowpass'; filt.frequency.value = 220;
+        g.gain.setValueAtTime(0.85, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        // sine sweep for the thump
+        const ko = this.ctx.createOscillator();
+        const kg = this.ctx.createGain();
+        ko.connect(kg); kg.connect(this.ctx.destination);
+        ko.frequency.setValueAtTime(160, t);
+        ko.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+        kg.gain.setValueAtTime(0.75, t);
+        kg.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        ko.start(t); ko.stop(t + 0.14);
+      } else if (type === 'snare') {
+        filt.type = 'bandpass'; filt.frequency.value = 2200; filt.Q.value = 0.6;
+        g.gain.setValueAtTime(0.38, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      } else {
+        filt.type = 'highpass'; filt.frequency.value = 9000;
+        g.gain.setValueAtTime(0.09, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+      }
+      src.start(t); src.stop(t + 0.18);
+    }
+
+    scheduleBlock(startAt) {
+      const b = this.beat;
+      const Q=1, H=2, E=0.5, W=4;
+
+      // ── Melody: Banana Splits "Tra La La" (G major) ──────────────────────
+      const mel = [
+        // CHORUS "Tra la la, la la la la" ×2  (12 beats)
+        ['G4',Q],['B4',Q],['A4',E],['G4',E],['E4',Q],['D4',H],
+        ['G4',Q],['B4',Q],['A4',E],['G4',E],['E4',Q],['D4',H],
+        // VERSE "One ba-na-na  Two ba-na-na  Three ba-na-na  Four" (16 beats)
+        ['G4',E],['A4',E],['B4',E],['A4',E],['G4',Q],['E4',Q],
+        ['A4',E],['B4',E],['C5',E],['B4',E],['A4',Q],['G4',Q],
+        ['B4',E],['C5',E],['D5',E],['C5',E],['B4',Q],['A4',Q],
+        ['G5',H],['D5',Q],[null,Q],
+        // BRIDGE "Four bananas make a bunch and so do many more" (12 beats)
+        ['B4',E],['C5',E],['D5',Q],['C5',E],['B4',E],['A4',Q],
+        ['G4',E],['A4',E],['G4',Q],['E4',E],['G4',E],['A4',Q],
+        ['G4',3],[null,Q],
+      ];
+
+      // ── Bass line (40 beats total) ────────────────────────────────────────
+      const bass = [
+        // Chorus 12 beats: G–D alternating every 2 beats
+        ['G2',H],['D3',H],['G2',H],['D3',H],['G2',H],['D3',H],
+        // Verse 16 beats: G–C–D–G whole notes
+        ['G2',W],['C3',W],['D3',W],['G2',W],
+        // Bridge 12 beats: G–D–G
+        ['G2',W],['D3',W],['G2',W],
+      ];
+
+      let t = startAt;
+      for (const [n, dur] of mel) {
+        this.note(this.freq(n), t, dur * b * 0.86);
+        t += dur * b;
+      }
+      const loopLen = t - startAt;
+
+      t = startAt;
+      for (const [n, dur] of bass) {
+        this.note(this.freq(n), t, dur * b * 0.68, 'triangle', 0.18);
+        t += dur * b;
+      }
+
+      // ── Drums: 10 bars of 4/4 ─────────────────────────────────────────────
+      for (let bar = 0; bar < 10; bar++) {
+        const bs = startAt + bar * 4 * b;
+        this.drum('kick',  bs);
+        this.drum('kick',  bs + 2 * b);
+        this.drum('snare', bs + 1 * b);
+        this.drum('snare', bs + 3 * b);
+        for (let e = 0; e < 8; e++) this.drum('hihat', bs + e * 0.5 * b);
+      }
+
+      return loopLen;
+    }
+
+    scheduleNext(at) {
+      if (!this.playing) return;
+      const dur = this.scheduleBlock(at);
+      this.loopTimer = setTimeout(() => this.scheduleNext(at + dur), (dur - 0.6) * 1000);
+    }
+
+    async start() {
+      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === 'suspended') await this.ctx.resume();
+      this.playing = true;
+      this.scheduleNext(this.ctx.currentTime + 0.05);
+    }
+
+    stop() {
+      this.playing = false;
+      clearTimeout(this.loopTimer);
+      if (this.ctx) this.ctx.suspend();
+    }
+  }
+
+  const song = new BananaSong();
+
+  // Lyrics that scroll in sync with the song (approx timings at 140 BPM)
+  const lyricLines = [
+    { t: 0.05,  text: '♪  Tra la la, la la la la  ♪' },
+    { t: 2.6,   text: '♪  Tra la la, la la la la  ♪' },
+    { t: 5.15,  text: '♪  One banana, two banana  ♪' },
+    { t: 6.86,  text: '♪  Three banana, four!  ♪' },
+    { t: 8.57,  text: '♪  Four bananas make a bunch  ♪' },
+    { t: 10.28, text: '♪  and so do many more!  ♪' },
+    { t: 12.0,  text: '' },
+  ];
+  let lyricTimers = [];
+
+  function startLyrics() {
+    lyricTimers.forEach(clearTimeout);
+    lyricTimers = [];
+    const el = document.getElementById('lyrics');
+    lyricLines.forEach(l => {
+      lyricTimers.push(setTimeout(() => { el.textContent = l.text; }, l.t * 1000));
+    });
+    // loop lyrics every ~17.14s (40 beats at 140 BPM)
+    lyricTimers.push(setTimeout(startLyrics, 40 * (60/140) * 1000));
+  }
+
+  function stopLyrics() {
+    lyricTimers.forEach(clearTimeout);
+    lyricTimers = [];
+    document.getElementById('lyrics').textContent = '';
+  }
+
+  async function toggleMusic() {
+    const btn = document.getElementById('musicBtn');
+    if (song.playing) {
+      song.stop();
+      stopLyrics();
+      btn.textContent = '🎵';
+      btn.classList.remove('playing');
+    } else {
+      await song.start();
+      startLyrics();
+      btn.textContent = '🔊';
+      btn.classList.add('playing');
+    }
+  }
+  // ─────────────────────────────────────────────────────────────────────────
 
   function replay() {
     // Re-trigger by cloning and replacing the scene
